@@ -1,0 +1,534 @@
+# 🎓 Government College App — Frontend Spec & Build Guide (Lovable.dev)
+
+A complete, **frontend-first** plan to build your college management app in **Lovable.dev** using **Next.js + Tailwind + shadcn/ui**, with **light/dark mode**, and UI for **all phases (1→4)**.
+
+> Scope: This document describes **what to build** and **how to structure it** in Lovable. It ships a production-quality UI with mock data and swappable API adapters, ready to connect to a backend later.
+
+---
+
+## 0) Tech Choices (why)
+
+* **Framework:** Next.js (App Router) – works great in Lovable, file‑based routing, SEO, code‑splitting.
+* **Styling:** Tailwind CSS – rapid, consistent theming.
+* **Components:** shadcn/ui – accessible, modern primitives.
+* **Icons:** lucide-react.
+* **Animations:** framer-motion (subtle, tasteful).
+* **Charts:** recharts (for analytics in Phase 4).
+* **Forms & Validation:** react-hook-form + zod.
+* **Theme:** next-themes (light/dark system).
+* **State:** minimal global state with **Zustand**; server data via **API adapter** (mock first, swap later).
+* **File uploads:** Upload UI only (Phase 1); plug real storage later.
+* **Notifications (Phase 3):** Web Push (PWA) UI & scheduling screen; adapter layer for push/SMS/calls later.
+
+---
+
+## 1) Project Setup in Lovable.dev
+
+1. **Create Project** → Template: *Next.js + Tailwind*.
+2. **Install deps** (Lovable “Add dependency”):
+
+   ```bash
+   npm i next-themes zustand react-hook-form zod axios \
+     framer-motion lucide-react recharts
+   ```
+3. **Add shadcn/ui** in Lovable:
+
+   * Run shadcn init (Lovable UI has a one-click or run script):
+
+     ```bash
+     npx shadcn@latest init
+     npx shadcn@latest add button card input textarea select dialog sheet tabs table avatar dropdown-menu breadcrumb alert badge checkbox toggle switch toast separator progress skeleton
+     ```
+4. **Tailwind config** – ensure `darkMode: ["class"]` and add container paddings.
+5. **Set up `next-themes`** provider and ThemeToggle.
+6. **Absolute imports** – set `baseUrl: "src"` in `tsconfig.json`.
+7. **Create folders** (see structure below) using Lovable’s file tree.
+
+---
+
+## 2) Repository Structure
+
+```
+src/
+  app/
+    layout.tsx
+    page.tsx                          # Dashboard
+    (routes)/
+      timetable/page.tsx
+      attendance/page.tsx
+      notes/page.tsx
+      assignments/page.tsx
+      exams/page.tsx
+      notifications/page.tsx
+      quizzes/page.tsx
+      calendar/page.tsx
+      analytics/page.tsx
+      profile/page.tsx
+    api/                               # (optional Next API routes for mocks)
+  components/
+    app-shell/
+      AppShell.tsx
+      Sidebar.tsx
+      Topbar.tsx
+      NavItems.tsx
+    ui/ (shadcn generated)
+    charts/
+      AttendanceChart.tsx
+      PerformanceChart.tsx
+    data/
+      DataTable.tsx
+    forms/
+      RHFInput.tsx
+      RHFSelect.tsx
+    attendance/
+      AttendanceGrid.tsx
+    timetable/
+      TimetableView.tsx
+    notes/
+      UploadCard.tsx
+    assignments/
+      AssignmentCard.tsx
+      AssignmentForm.tsx
+    exams/
+      ResultTable.tsx
+    notifications/
+      NotificationCard.tsx
+      ReminderSettings.tsx
+  lib/
+    theme/ThemeProvider.tsx
+    hooks/useRole.ts
+    hooks/useToast.ts
+    store/useAppStore.ts
+    api/
+      types.ts
+      client.ts            # axios instance
+      adapters/
+        mock.ts            # default during frontend build
+        server.ts          # swap later
+      index.ts             # picks adapter via env
+  mocks/
+    sample-data.ts         # mock datasets for all pages
+  styles/
+    globals.css
+  env.d.ts
+```
+
+---
+
+## 3) Roles & Access (front-end only)
+
+* **Roles:** `admin`, `teacher`, `student`.
+* **Guarding:** Simple client-side guard via `useRole()` + conditional UI. Later, protect server routes.
+* **Examples:**
+
+  * Students: read-only attendance, notes; no mark-attendance.
+  * Teachers: mark attendance, upload notes, create assignments, enter marks.
+  * Admin: manage timetable (CRUD), see all analytics.
+
+**Hook (placeholder):**
+
+```ts
+// lib/hooks/useRole.ts
+import { useState } from "react";
+export function useRole() {
+  // TODO: replace with real auth context
+  const [role] = useState<"admin"|"teacher"|"student">("student");
+  return { role };
+}
+```
+
+---
+
+## 4) Design System & Theme
+
+### 4.1 Tailwind Theme Tokens
+
+* Radii: `rounded-2xl` for cards/buttons.
+* Shadows: `shadow-sm` default, hover `shadow-md`.
+* Spacing: base `p-4`, sections `p-6`, page gutters `px-6 md:px-10`.
+* Typography: `text-2xl` headlines, `text-sm` metadata.
+
+### 4.2 Light/Dark Mode
+
+* Add `ThemeProvider` and toggle.
+
+```tsx
+// lib/theme/ThemeProvider.tsx
+"use client";
+import { ThemeProvider as NextThemesProvider } from "next-themes";
+export default function ThemeProvider({ children }: { children: React.ReactNode }) {
+  return (
+    <NextThemesProvider attribute="class" defaultTheme="system" enableSystem>
+      {children}
+    </NextThemesProvider>
+  );
+}
+```
+
+```tsx
+// components/app-shell/Topbar.tsx (toggle example)
+"use client";
+import { useTheme } from "next-themes";
+import { Button } from "@/components/ui/button";
+import { Moon, Sun } from "lucide-react";
+export function ThemeToggle() {
+  const { theme, setTheme } = useTheme();
+  const isDark = theme === "dark";
+  return (
+    <Button variant="ghost" onClick={() => setTheme(isDark ? "light" : "dark")}>
+      {isDark ? <Sun /> : <Moon />}
+    </Button>
+  );
+}
+```
+
+### 4.3 App Shell
+
+* **Sidebar** with sections: Dashboard, Timetable, Attendance, Notes, Assignments, Exams, Notifications, Quizzes, Calendar, Analytics, Profile.
+* **Topbar** with search, theme toggle, user menu.
+* **Grid layouts** throughout; avoid clutter.
+
+---
+
+## 5) Data Model (front-end types)
+
+```ts
+// lib/api/types.ts
+export type ID = string;
+export type Role = "admin" | "teacher" | "student";
+
+export interface User { id: ID; name: string; role: Role; avatarUrl?: string }
+export interface ClassRoom { id: ID; name: string; room?: string }
+export interface Subject { id: ID; name: string }
+export interface Teacher { id: ID; userId: ID; subjects: ID[]; classes: ID[] }
+export interface Student { id: ID; userId: ID; rollNo: string; classId: ID }
+export interface TimetableSlot {
+  id: ID; day: number; start: string; end: string;
+  classId: ID; subjectId: ID; teacherId: ID; room?: string
+}
+export interface AttendanceMark { id: ID; date: string; classId: ID; subjectId: ID; studentId: ID; status: "present"|"absent"|"late" }
+export interface NoteItem { id: ID; subjectId: ID; title: string; type: "image"|"pdf"|"text"|"mcq"; url?: string; content?: string; createdAt: string; teacherId: ID }
+export interface Assignment { id: ID; classId: ID; subjectId: ID; title: string; description?: string; dueDate: string; attachments?: string[] }
+export interface Exam { id: ID; title: string; date: string; classId: ID; subjects: ID[] }
+export interface ExamResult { id: ID; examId: ID; studentId: ID; subjectId: ID; marksObtained: number; totalMarks: number }
+export interface ReminderRule { id: ID; minutesBefore: number; enabled: boolean; channels: ("push"|"sms"|"call")[] }
+```
+
+---
+
+## 6) API Adapter Pattern (mock now, swap later)
+
+```ts
+// lib/api/client.ts
+import axios from "axios";
+export const http = axios.create({ baseURL: process.env.NEXT_PUBLIC_API_URL || "/api" });
+```
+
+```ts
+// lib/api/adapters/mock.ts (sample)
+import { mocks } from "@/mocks/sample-data";
+export const api = {
+  getDashboard(userId: string) { return Promise.resolve(mocks.dashboard); },
+  getTodayTimetable(classId: string) { return Promise.resolve(mocks.todayTimetable); },
+  markAttendance(payload: any) { return Promise.resolve({ ok: true }); },
+  uploadNote(payload: any) { return Promise.resolve({ ok: true }); },
+  // ... add others as needed
+};
+```
+
+```ts
+// lib/api/adapters/server.ts (placeholder)
+import { http } from "@/lib/api/client";
+export const api = {
+  getDashboard(userId: string) { return http.get(`/dashboard/${userId}`).then(r=>r.data); },
+  // ...
+};
+```
+
+```ts
+// lib/api/index.ts
+const useMock = process.env.NEXT_PUBLIC_USE_MOCK !== "false";
+export const { api } = useMock ? await import("./adapters/mock") : await import("./adapters/server");
+```
+
+---
+
+## 7) Phase-by-Phase UI Specs
+
+### ✅ Phase 1 — **Timetable, Attendance, Notes**
+
+**Pages & Components**
+
+* **Dashboard (`/`)**
+
+  * Cards: Today’s Timetable, Quick Actions (Upload Note, Mark Attendance), Recent Notes
+  * Empty states with helpful CTAs
+* **Timetable (`/timetable`)**
+
+  * Weekly view (Mon–Sat), list or grid; filter by class/teacher
+  * `TimetableView` component
+* **Attendance (`/attendance`)**
+
+  * Teacher mode: `AttendanceGrid` (rows=students, columns=Present/Absent/Late)
+  * Student mode: personal attendance history + chart
+* **Notes (`/notes`)**
+
+  * UploadCard (image/pdf/text/mcq)
+  * List with filters (subject, teacher, date)
+
+**Key Interactions**
+
+* Mark attendance → optimistic UI + toast → save via `api.markAttendance()`
+* Upload notes → fake upload (mock) now, show progress bar
+* Switch role (temporarily for demo) via profile menu (student/teacher/admin)
+
+**UI Details**
+
+* Cards: `rounded-2xl`, `shadow-sm`, hover lift with `shadow-md` + `motion`
+* Use `Table` shadcn for attendance; `Tabs` for Notes types
+
+---
+
+### ✅ Phase 2 — **Assignments, Exam Schedule & Results**
+
+**Pages**
+
+* **Assignments (`/assignments`)**
+
+  * Teacher: create assignment (form), list by class/subject
+  * Student: list of assigned tasks, status badges, due countdown
+* **Exams (`/exams`)**
+
+  * Admin: CRUD exam schedule (simple list for MVP)
+  * Teacher: enter marks per subject → `ResultTable`
+  * Student: view marks & download report (front-end PDF render later)
+
+**Key Interactions**
+
+* `AssignmentForm` with RHF + zod (title, class, subject, dueDate)
+* Enter marks → in-table cell editors, validations, total calculation
+
+---
+
+### ✅ Phase 3 — **Automated Period Notifications**
+
+**Goal:** 5 minutes before each period, notify students/teachers: `"Next Period: Physics – Room 12 (Teacher: Sir Ali)"`.
+
+**Frontend Deliverables**
+
+* **Notifications page (`/notifications`)**
+
+  * `ReminderSettings`: toggle per-channel (Push/SMS/Call), minutesBefore field
+  * Subscription status: “Browser push enabled/blocked” with instructions to enable
+  * Test button: “Send me a test notification” (mock)
+* **PWA Prep**
+
+  * Add Service Worker + Web App Manifest (Lovable supports static files)
+  * Prompt user to allow notifications; store subscription in client (mock)
+* **Scheduling UI**
+
+  * Show today’s periods; label which reminders will fire (computed on client)
+
+**Adapters**
+
+* **push:** placeholder `subscribePush()` UI
+* **sms/call:** placeholder (Twilio ID fields) – UI only in this phase
+
+> Note: Real automation requires backend cron/webhooks. This phase builds the **UI + local preview**.
+
+---
+
+### ✅ Phase 4 — **Quizzes, Calendar, Analytics**
+
+**Pages**
+
+* **Quizzes (`/quizzes`)**
+
+  * Create MCQs (teacher) – stem, options, correct answer
+  * Take quiz (student) – timed mode, instant feedback
+* **Calendar (`/calendar`)**
+
+  * College events, holidays; month view
+* **Analytics (`/analytics`)**
+
+  * Attendance trend (Recharts line chart)
+  * Subject performance per class (Bar chart)
+
+**Components**
+
+* `PerformanceChart`, `AttendanceChart`
+* `DataTable` for drill-down lists
+
+---
+
+## 8) Page Wire Specs (quick reference)
+
+### Dashboard
+
+* **Left column:** Today’s Timetable (list of 5–7 periods)
+* **Right column:** Quick Actions + Recent Notes
+* **Footer strip:** Tips / announcements
+
+### Timetable
+
+* Filters: Class, Teacher, Day
+* Row = period; columns = **Subject**, **Teacher**, **Room**, **Start–End**
+* Actions (role-based): Admin can **Edit Slot**, **Add Slot**, **Delete**; Teacher/Student read-only
+* Mobile: collapse to accordion (period header → expands to details)
+* Empty state: "No timetable for today" + CTA to switch day/class
+
+---
+
+### Attendance
+
+* **Teacher View**
+
+  * Top bar: Date picker (defaults to today), Class selector, Subject selector
+  * Grid: rows = students (Roll No, Name), columns = **Present / Absent / Late** (radio group)
+  * Bulk actions: Mark all **Present**, clear all, toggle **Late** on selected
+  * Footer: Save button (sticky), unsaved changes indicator
+  * Toasts: success, error; optimistic update
+* **Student View**
+
+  * Summary cards: Month Attendance %, Present days, Absences, Late count
+  * Chart: Attendance over time (line chart)
+  * Table: Date, Subject, Status
+* **Edge Cases**: Prevent duplicate marking for same Date+Class+Subject; show warning if another teacher has already submitted
+
+---
+
+### Notes
+
+* Tabs: **Images** | **PDFs** | **Text Notes** | **MCQs**
+* Filters: Subject, Teacher, Date range, Search
+* **Teacher**: `UploadCard` supports drag–drop, paste image, or select file; shows upload progress (mock)
+* **Student**: List/grid with preview thumbnails; click to open viewer (Dialog)
+* MCQ note type: stem + 4 options + correct answer tag; saved as `NoteItem` with `type: "mcq"`
+* Empty state per tab with helpful text (e.g., "No PDFs yet for Physics")
+
+---
+
+### Assignments
+
+* **Student**
+
+  * Cards with: Subject, Title, Due Date (countdown), Status badge (Pending / Submitted / Late)
+  * Detail view: Description, attachments, **Submit** (file/text) → submission receipt dialog (mock)
+* **Teacher**
+
+  * `AssignmentForm`: Title, Class, Subject, Due Date, Description, Attachments
+  * List with quick filters: Class, Subject, Status
+  * Optional: mark submissions as reviewed (UI only in mock)
+
+---
+
+### Exams
+
+* **Exam Schedule**
+
+  * Table: Date, Subject, Class/Section, Room, Start–End
+  * Admin: Add/Edit/Delete exam entries
+* **Results**
+
+  * Teacher: `ResultTable` with inline numeric inputs; per-row validation (0 ≤ marks ≤ total)
+  * Student: read-only **Report Card** view; export to PDF later
+
+---
+
+### Notifications (Phase 3)
+
+* **Reminder Settings** (`/notifications`)
+
+  * Toggle: Enable reminders
+  * Channels: Push (default), SMS, Call (UI placeholders)
+  * Field: **Minutes Before** (default 5)
+  * Button: **Send test notification** (mock → toast)
+* **Schedule Preview**
+
+  * Shows today’s periods computed from timetable; badges indicating when reminders will fire
+* **Push Consent UX**
+
+  * If not subscribed → inline banner: "Enable browser notifications" → calls `subscribePush()`
+  * If blocked → show help text to enable in browser settings
+
+---
+
+### Quizzes
+
+* **Create Quiz (Teacher)**
+
+  * Quiz meta: Title, Subject, Time Limit (min)
+  * Add MCQs: stem, 4 options, correct answer, optional explanation
+* **Take Quiz (Student)**
+
+  * One question per screen; next/prev; timer at top
+  * Submit → instant score + review (correct/incorrect with explanations)
+
+---
+
+### Calendar
+
+* Month view with dots for events (holidays, sports week, exams)
+* Sidebar: upcoming events list; Admin & Teacher can add events (title, date, description)
+
+---
+
+### Analytics
+
+* **Admin Dashboard**
+
+  * Attendance trend by class (line chart)
+  * Subject performance (bar chart)
+  * Top absences (table)
+* **Teacher Analytics**
+
+  * Class-wise attendance heatmap (simplified as colored table in MVP)
+
+---
+
+### Profile
+
+* Avatar, Name, Role, Class (for student) or Subjects (for teacher)
+* Role switcher (for demo): Student / Teacher / Admin
+* Preferences: Theme (Light/Dark/System), Notification Opt-in, Timezone (default Asia/Karachi)
+
+---
+
+## 9) Navigation & Routing Map
+
+* `/` → Dashboard
+* `/timetable` → TimetableView
+* `/attendance` → AttendanceGrid (role-based)
+* `/notes` → Notes library + uploads
+* `/assignments` → Assignments list + form
+* `/exams` → Schedule + Results
+* `/notifications` → ReminderSettings + schedule preview
+* `/quizzes` → Create/Take
+* `/calendar` → Events
+* `/analytics` → Charts (admin)
+* `/profile` → User settings
+
+Breadcrumbs and page titles update via a small helper in `AppShell`.
+
+---
+
+## 10) State & Data Flow
+
+* **Zustand store** for lightweight UI state: role, toasts, modal open/close, selected class/subject/date.
+* **API layer** returns Promises from `api.*` adapter; swap `mock` → `server` by env var.
+* **Optimistic UI** for attendance marking, note uploads, assignments create.
+* **Caching** (optional): add SWR/React Query later; for now simple local state.
+
+---
+
+## 11) Mock Data (mocks/sample-data.ts)
+
+```ts
+export const mocks = {
+  user: { id: "u1", name: "Ali Khan", role: "student" },
+  classes: [ { id: "c9A", name: "9th A", room: "12" } ],
+  subjects: [ { id: "sPhy", name: "Physics" }, { id: "sChem", name: "Chemistry" } ],
+  students: [ { id: "st1", userId: "u1", rollNo: "09-001", classId: "c9A" } ],
+  teachers: [ { id: "t1", userId: "uT1", subjects: ["sPhy"], classes: ["c9A"] } ],
+  todayTime
+```
